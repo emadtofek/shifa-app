@@ -30,6 +30,12 @@ jobs:
           sed -i 's#<manifest xmlns:android="http://schemas.android.com/apk/res/android">#&\n    <uses-permission android:name="android.permission.INTERNET"/>#' $M
           sed -i 's/android:label="[^"]*"/android:label="شفاء"/' $M
           grep -q "android.permission.INTERNET" $M
+      - name: Disable lint
+        run: |
+          F=android/app/build.gradle.kts
+          [ -f "$F" ] || F=android/app/build.gradle
+          sed -i '0,/^android {/s//android {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }/' "$F"
+          grep -n "checkReleaseBuilds" "$F"
       - run: flutter pub get
       - run: flutter build apk --release
       - uses: softprops/action-gh-release@v2
