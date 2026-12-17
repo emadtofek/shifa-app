@@ -1,124 +1,23 @@
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+// =====================================================
+// 1. إعدادات Supabase والألوان
+// =====================================================
+
 const supaUrl = 'https://hzzqcwijjcakzsqobnva.supabase.co';
 const supaKey = 'sb_publishable_9Tvtu5UKqeK94DI4BnNOJg_TS3hqR7x';
 
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Supabase.initialize(url: supaUrl, anonKey: supaKey);
-  runApp(const ShifaApp());
-}
+const shifaGreen = Color(0xFF0F5132);
+const shifaGold = Color(0xFF9A7B3C);
+const shifaBg = Color(0xFFF8F9FA);
 
 final db = Supabase.instance.client;
 
-void toast(BuildContext c, String m) =>
-    ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(m)));
-
-String errText(Object e) {
-  if (e is AuthException) return e.message;
-  if (e is PostgrestException) return e.message;
-  return e.toString();
-}
-
 typedef Rows = List<Map<String, dynamic>>;
 
-class ShifaApp extends StatelessWidget {
-  const ShifaApp({super.key});
-  @override
-  Widget build(BuildContext context) => MaterialApp(
-        title: 'شفاء',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorSchemeSeed: const Color(0xFF0E8F8F), useMaterial3: true),
-        builder: (c, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: StreamBuilder<AuthState>(
-          stream: db.auth.onAuthStateChange,
-          builder: (c, s) => db.auth.currentSession == null ? const AuthPage() : const HomePage(),
-        ),
-      );
-}
-
-// ---------------- تسجيل الدخول / إنشاء حساب ----------------
-class AuthPage extends StatefulWidget {
-  const AuthPage({super.key});
-  @override
-  State<AuthPage> createState() => _AuthPageState();
-}
-
-class _AuthPageState extends State<AuthPage> {
-  final _email = TextEditingController();
-  final _pass = TextEditingController();
-  final _name = TextEditingController();
-  final _phone = TextEditingController();
-  bool _register = false, _busy = false;
-
-  Future<void> _go() async {
-    if (_register && (_name.text.trim().isEmpty || _phone.text.trim().isEmpty)) {
-      toast(context, 'اكتب الاسم ورقم الجوال');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      if (_register) {
-        final r = await db.auth.signUp(
-            email: _email.text.trim(), password: _pass.text, data: {'full_name': _name.text.trim()});
-        if (r.session != null) {
-          await db.from('profiles').update({
-            'full_name': _name.text.trim(),
-            'phone': _phone.text.trim(),
-          }).eq('id', r.user!.id);
-        } else if (mounted) {
-          toast(context, 'تحقق من بريدك لتأكيد الحساب ثم سجّل الدخول');
-        }
-      } else {
-        await db.auth.signInWithPassword(email: _email.text.trim(), password: _pass.text);
-      }
-    } catch (e) {
-      if (mounted) toast(context, errText(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(children: [
-              const Icon(Icons.local_hospital, size: 72, color: Color(0xFF0E8F8F)),
-              const Text('منصة شفاء', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 24),
-              if (_register) ...[
-                TextField(controller: _name, decoration: const InputDecoration(labelText: 'الاسم الكامل', border: OutlineInputBorder())),
-                const SizedBox(height: 12),
-                TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الجوال', border: OutlineInputBorder())),
-                const SizedBox(height: 12),
-              ],
-              TextField(controller: _email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'الإيميل', border: OutlineInputBorder())),
-              const SizedBox(height: 12),
-              TextField(controller: _pass, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', border: OutlineInputBorder())),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: FilledButton(
-                  onPressed: _busy ? null : _go,
-                  child: Text(_busy ? '...' : (_register ? 'إنشاء حساب' : 'دخول')),
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _register = !_register),
-                child: Text(_register ? 'لدي حساب، تسجيل الدخول' : 'مريض جديد؟ أنشئ حساباً'),
-              ),
-            ]),
-          ),
-        ),
-      );
-}
-
-// ---------------- حجوزاتي ----------------
 const statusAr = {
   'pending': 'بانتظار موافقة المستشفى',
   'approved': 'تمت الموافقة، يرجى الحضور',
@@ -128,115 +27,1379 @@ const statusAr = {
   'no_show': 'لم يتم الحضور',
 };
 
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: supaUrl,
+    anonKey: supaKey,
+  );
+
+  runApp(const ShifaApp());
+}
+
+void toast(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message)),
+  );
+}
+
+String errText(Object error) {
+  if (error is AuthException) return error.message;
+  if (error is PostgrestException) return error.message;
+  if (error is StorageException) return error.message;
+  return error.toString();
+}
+
+// تحديد امتداد الصورة ونوعها
+String imageExtension(XFile file) {
+  final name = file.name.toLowerCase();
+  final dot = name.lastIndexOf('.');
+
+  if (dot != -1) {
+    final ext = name.substring(dot + 1);
+    if (['jpg', 'jpeg', 'png', 'webp', 'heic'].contains(ext)) {
+      return ext == 'jpeg' ? 'jpg' : ext;
+    }
+  }
+
+  return 'jpg';
+}
+
+String imageMime(String extension) {
+  switch (extension) {
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    case 'heic':
+      return 'image/heic';
+    default:
+      return 'image/jpeg';
+  }
+}
+
+// =====================================================
+// 2. التطبيق الرئيسي
+// =====================================================
+
+class ShifaApp extends StatelessWidget {
+  const ShifaApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'منصة شفاء',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        scaffoldBackgroundColor: shifaBg,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: shifaGreen,
+          primary: shifaGreen,
+          secondary: shifaGold,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: shifaBg,
+          foregroundColor: shifaGreen,
+          centerTitle: false,
+          elevation: 0,
+        ),
+        cardTheme: CardThemeData(
+          color: Colors.white,
+          elevation: 1,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+        ),
+        inputDecorationTheme: const InputDecorationTheme(
+          border: OutlineInputBorder(),
+        ),
+      ),
+      builder: (context, child) {
+        return Directionality(
+          textDirection: TextDirection.rtl,
+          child: child!,
+        );
+      },
+      home: StreamBuilder<AuthState>(
+        stream: db.auth.onAuthStateChange,
+        builder: (context, snapshot) {
+          if (db.auth.currentSession == null) {
+            return const AuthPage();
+          }
+          return const HomePage();
+        },
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 3. تسجيل الدخول وإنشاء الحساب
+// =====================================================
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key});
+
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final _email = TextEditingController();
+  final _pass = TextEditingController();
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+
+  bool _register = false;
+  bool _busy = false;
+
+  Future<void> _go() async {
+    if (_email.text.trim().isEmpty || _pass.text.isEmpty) {
+      toast(context, 'اكتب البريد الإلكتروني وكلمة المرور');
+      return;
+    }
+
+    if (_register &&
+        (_name.text.trim().isEmpty || _phone.text.trim().isEmpty)) {
+      toast(context, 'اكتب الاسم ورقم الجوال');
+      return;
+    }
+
+    setState(() => _busy = true);
+
+    try {
+      if (_register) {
+        final result = await db.auth.signUp(
+          email: _email.text.trim(),
+          password: _pass.text,
+          data: {
+            'full_name': _name.text.trim(),
+            'phone': _phone.text.trim(),
+          },
+        );
+
+        if (result.session != null && result.user != null) {
+          await db.from('profiles').update({
+            'full_name': _name.text.trim(),
+            'phone': _phone.text.trim(),
+          }).eq('id', result.user!.id);
+
+          if (mounted) {
+            toast(context, 'تم إنشاء الحساب بنجاح');
+          }
+        } else if (mounted) {
+          toast(
+            context,
+            'تم إنشاء الحساب. تحقق من بريدك لتأكيد الحساب ثم سجّل الدخول',
+          );
+        }
+      } else {
+        await db.auth.signInWithPassword(
+          email: _email.text.trim(),
+          password: _pass.text,
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _pass.dispose();
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const CircleAvatar(
+                radius: 43,
+                backgroundColor: shifaGreen,
+                child: Icon(
+                  Icons.local_hospital,
+                  color: Colors.white,
+                  size: 48,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'منصة شفاء',
+                style: TextStyle(
+                  color: shifaGreen,
+                  fontSize: 29,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const Text(
+                'رعايتك الصحية أقرب إليك',
+                style: TextStyle(color: shifaGold),
+              ),
+              const SizedBox(height: 30),
+
+              if (_register) ...[
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(
+                    labelText: 'الاسم الكامل',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم الجوال',
+                    prefixIcon: Icon(Icons.phone),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'البريد الإلكتروني',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              TextField(
+                controller: _pass,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'كلمة المرور',
+                  prefixIcon: Icon(Icons.lock_outline),
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton(
+                  onPressed: _busy ? null : _go,
+                  child: Text(
+                    _busy
+                        ? 'يرجى الانتظار...'
+                        : (_register ? 'إنشاء حساب' : 'تسجيل الدخول'),
+                  ),
+                ),
+              ),
+
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _register = !_register),
+                child: Text(
+                  _register
+                      ? 'لدي حساب، تسجيل الدخول'
+                      : 'مريض جديد؟ أنشئ حساباً',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 4. الصفحة الرئيسية والتنقل
+// =====================================================
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
+
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  late Future<Rows> _f = _load();
+  int index = 0;
 
-  Future<Rows> _load() async {
-    final r = await db
-        .from('appointments')
-        .select('*, hospitals(name_ar), clinics(name_ar), doctors(full_name)')
-        .order('appointment_date', ascending: false);
-    return Rows.from(r);
+  final GlobalKey<BookingsTabState> _bookingsKey =
+      GlobalKey<BookingsTabState>();
+
+  Future<void> _openBook() async {
+    final result = await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const BookPage(),
+      ),
+    );
+
+    if (result == true && mounted) {
+      _bookingsKey.currentState?.reload();
+    }
   }
 
-  void _reload() => setState(() {
-        _f = _load();
-      });
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      HomeTab(
+        onBook: _openBook,
+        onBookings: () => setState(() => index = 2),
+      ),
+      const SectionsTab(),
+      BookingsTab(
+        key: _bookingsKey,
+        onBook: _openBook,
+      ),
+      const HospitalsTab(),
+      const AccountTab(),
+    ];
+
+    return Scaffold(
+      body: SafeArea(
+        child: IndexedStack(
+          index: index,
+          children: pages,
+        ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: index,
+        backgroundColor: Colors.white,
+        indicatorColor: shifaGreen.withOpacity(0.12),
+        onDestinationSelected: (value) {
+          setState(() => index = value);
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home, color: shifaGreen),
+            label: 'الرئيسية',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.grid_view_outlined),
+            label: 'الأقسام',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            label: 'حجوزاتي',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.local_hospital_outlined),
+            label: 'المستشفيات',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            label: 'حسابي',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 5. واجهة الرئيسية
+// =====================================================
+
+class HomeTab extends StatefulWidget {
+  final VoidCallback onBook;
+  final VoidCallback onBookings;
+
+  const HomeTab({
+    super.key,
+    required this.onBook,
+    required this.onBookings,
+  });
+
+  @override
+  State<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends State<HomeTab> {
+  Rows doctors = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDoctors();
+  }
+
+  Future<void> _loadDoctors() async {
+    if (mounted) setState(() => loading = true);
+
+    try {
+      final result = await db
+          .from('doctors')
+          .select('id,full_name,specialty')
+          .eq('is_active', true)
+          .limit(6);
+
+      if (mounted) {
+        setState(() {
+          doctors = Rows.from(result);
+          loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => loading = false);
+        toast(context, errText(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final userName =
+        db.auth.currentUser?.userMetadata?['full_name'] ?? 'مريضنا العزيز';
+
+    return RefreshIndicator(
+      onRefresh: _loadDoctors,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(
+            children: [
+              const CircleAvatar(
+                backgroundColor: shifaGreen,
+                child: Icon(Icons.local_hospital, color: Colors.white),
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'شفاء | SHIFA',
+                  style: TextStyle(
+                    color: shifaGreen,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: widget.onBookings,
+                icon: const Icon(Icons.notifications_none),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+
+          Text(
+            'مرحباً، $userName',
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const Text(
+            'نتمنى لك دوام الصحة والعافية',
+            style: TextStyle(color: Colors.grey),
+          ),
+
+          const SizedBox(height: 20),
+
+          Container(
+            height: 205,
+            decoration: BoxDecoration(
+              color: shifaGreen,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Image.network(
+                    'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=900',
+                    fit: BoxFit.cover,
+                    alignment: Alignment.topCenter,
+                    errorBuilder: (_, __, ___) {
+                      return Container(
+                        color: shifaGreen,
+                        child: const Icon(
+                          Icons.medical_services,
+                          color: Colors.white,
+                          size: 75,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerRight,
+                        end: Alignment.centerLeft,
+                        colors: [
+                          shifaGreen.withOpacity(0.97),
+                          shifaGreen.withOpacity(0.78),
+                          Colors.transparent,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 16,
+                  top: 20,
+                  bottom: 18,
+                  width: 190,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'صحتك أولويتنا',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 23,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'احجز موعدك الطبي بسهولة مع الأطباء والمستشفيات',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      const Spacer(),
+                      FilledButton(
+                        onPressed: widget.onBook,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: shifaGold,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('احجز الآن'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: 24),
+
+          const Text(
+            'الأقسام الطبية',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 14),
+
+          GridView.count(
+            crossAxisCount: 4,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            children: const [
+              SectionIcon(Icons.favorite, 'القلب'),
+              SectionIcon(Icons.child_care, 'الأطفال'),
+              SectionIcon(Icons.visibility, 'العيون'),
+              SectionIcon(Icons.healing, 'العظام'),
+              SectionIcon(Icons.medical_services, 'الباطنية'),
+              SectionIcon(Icons.psychology, 'الأعصاب'),
+              SectionIcon(Icons.pregnant_woman, 'النساء'),
+              SectionIcon(Icons.more_horiz, 'المزيد'),
+            ],
+          ),
+
+          const SizedBox(height: 18),
+
+          const Text(
+            'الأطباء المتاحون',
+            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 10),
+
+          if (loading)
+            const Center(child: CircularProgressIndicator())
+          else if (doctors.isEmpty)
+            const Text('لا يوجد أطباء متاحون حالياً')
+          else
+            ...doctors.map((doctor) {
+              return Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFE5F0E9),
+                    child: Icon(Icons.person, color: shifaGreen),
+                  ),
+                  title: Text('د. ${doctor['full_name']}'),
+                  subtitle: Text('${doctor['specialty'] ?? 'طبيب'}'),
+                  trailing: const Icon(
+                    Icons.arrow_forward_ios,
+                    size: 16,
+                  ),
+                  onTap: widget.onBook,
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+class SectionIcon extends StatelessWidget {
+  final IconData icon;
+  final String label;
+
+  const SectionIcon(this.icon, this.label, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        CircleAvatar(
+          radius: 25,
+          backgroundColor: const Color(0xFFE5F0E9),
+          child: Icon(icon, color: shifaGreen),
+        ),
+        const SizedBox(height: 5),
+        Text(label, style: const TextStyle(fontSize: 11)),
+      ],
+    );
+  }
+}
+
+// =====================================================
+// 6. صفحة الأقسام
+// =====================================================
+
+class SectionsTab extends StatelessWidget {
+  const SectionsTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const items = [
+      'القلب',
+      'الأطفال',
+      'العيون',
+      'العظام',
+      'الباطنية',
+      'الأعصاب',
+      'النساء والولادة',
+      'الجلدية',
+    ];
+
+    const icons = [
+      Icons.favorite,
+      Icons.child_care,
+      Icons.visibility,
+      Icons.healing,
+      Icons.medical_services,
+      Icons.psychology,
+      Icons.pregnant_woman,
+      Icons.face,
+    ];
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('الأقسام الطبية')),
+      body: GridView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: items.length,
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 1.4,
+        ),
+        itemBuilder: (_, i) {
+          return Card(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icons[i], size: 35, color: shifaGreen),
+                const SizedBox(height: 8),
+                Text(
+                  items[i],
+                  style: const TextStyle(
+                    color: shifaGreen,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 7. عرض صور البطاقة من Supabase Storage
+// =====================================================
+
+class IdCardImages extends StatefulWidget {
+  final String? frontPath;
+  final String? backPath;
+
+  const IdCardImages({
+    super.key,
+    this.frontPath,
+    this.backPath,
+  });
+
+  @override
+  State<IdCardImages> createState() => _IdCardImagesState();
+}
+
+class _IdCardImagesState extends State<IdCardImages> {
+  late Future<List<String?>> _imagesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _imagesFuture = _loadImages();
+  }
+
+  @override
+  void didUpdateWidget(covariant IdCardImages oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.frontPath != widget.frontPath ||
+        oldWidget.backPath != widget.backPath) {
+      _imagesFuture = _loadImages();
+    }
+  }
+
+  Future<List<String?>> _loadImages() async {
+    Future<String?> signedUrl(String? path) async {
+      if (path == null || path.trim().isEmpty) return null;
+
+      try {
+        return await db.storage
+            .from('id-cards')
+            .createSignedUrl(path, 3600);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final results = await Future.wait([
+      signedUrl(widget.frontPath),
+      signedUrl(widget.backPath),
+    ]);
+
+    return results;
+  }
+
+  void _showImage(String url, String title) {
+    showDialog(
+      context: context,
+      builder: (context) {
+        return Dialog(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text(
+                  title,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              InteractiveViewer(
+                child: Image.network(
+                  url,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) {
+                    return const Padding(
+                      padding: EdgeInsets.all(30),
+                      child: Text('تعذر عرض الصورة'),
+                    );
+                  },
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('إغلاق'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _imageTile(String? url, String title) {
+    if (url == null) {
+      return Expanded(
+        child: Container(
+          height: 100,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text('$title غير متوفرة'),
+        ),
+      );
+    }
+
+    return Expanded(
+      child: InkWell(
+        onTap: () => _showImage(url, title),
+        child: Column(
+          children: [
+            Container(
+              height: 105,
+              width: double.infinity,
+              decoration: BoxDecoration(
+                color: Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) {
+                  return const Icon(Icons.broken_image, size: 35);
+                },
+              ),
+            ),
+            const SizedBox(height: 5),
+            Text(title),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if ((widget.frontPath == null || widget.frontPath!.isEmpty) &&
+        (widget.backPath == null || widget.backPath!.isEmpty)) {
+      return const Text(
+        'لم يتم إرفاق صور البطاقة بهذا الحجز',
+        style: TextStyle(color: Colors.orange),
+      );
+    }
+
+    return FutureBuilder<List<String?>>(
+      future: _imagesFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Padding(
+            padding: EdgeInsets.all(12),
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
+
+        if (snapshot.hasError || !snapshot.hasData) {
+          return const Text('تعذر تحميل صور البطاقة');
+        }
+
+        final images = snapshot.data!;
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'صور البطاقة الشخصية',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _imageTile(images[0], 'الوجه الأمامي'),
+                const SizedBox(width: 10),
+                _imageTile(images[1], 'الوجه الخلفي'),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+// =====================================================
+// 8. حجوزاتي والدفع الافتراضي
+// =====================================================
+
+class BookingsTab extends StatefulWidget {
+  final VoidCallback onBook;
+
+  const BookingsTab({
+    super.key,
+    required this.onBook,
+  });
+
+  @override
+  BookingsTabState createState() => BookingsTabState();
+}
+
+class BookingsTabState extends State<BookingsTab> {
+  late Future<Rows> _future = _load();
+
+  String? _payingId;
+
+  Future<Rows> _load() async {
+    final user = db.auth.currentUser;
+
+    if (user == null) return [];
+
+    final result = await db
+        .from('appointments')
+        .select(
+          '*, hospitals(name_ar), clinics(name_ar), doctors(full_name)',
+        )
+        .eq('patient_id', user.id)
+        .order('appointment_date', ascending: false);
+
+    return Rows.from(result);
+  }
+
+  Future<void> reload() async {
+    final future = _load();
+
+    if (mounted) {
+      setState(() => _future = future);
+    }
+
+    await future;
+  }
 
   Future<void> _cancel(String id) async {
     try {
-      await db.rpc('cancel_appointment', params: {'p_id': id});
-      _reload();
+      await db.rpc(
+        'cancel_appointment',
+        params: {'p_id': id},
+      );
+
+      await reload();
+
+      if (mounted) toast(context, 'تم إلغاء الحجز');
     } catch (e) {
       if (mounted) toast(context, errText(e));
     }
   }
 
+  Future<void> _virtualPay(String id) async {
+    setState(() => _payingId = id);
+
+    try {
+      final result = await db.rpc(
+        'confirm_virtual_payment',
+        params: {'p_appointment': id},
+      );
+
+      if (!mounted) return;
+
+      await reload();
+
+      if (mounted) {
+        toast(
+          context,
+          'تم الدفع الافتراضي بنجاح. رقم العملية: $result',
+        );
+      }
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    } finally {
+      if (mounted) setState(() => _payingId = null);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('حجوزاتي'),
-          actions: [IconButton(icon: const Icon(Icons.logout), onPressed: () => db.auth.signOut())],
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          icon: const Icon(Icons.add),
-          label: const Text('حجز جديد'),
-          onPressed: () async {
-            final ok = await Navigator.push<bool>(context, MaterialPageRoute(builder: (_) => const BookPage()));
-            if (ok == true) _reload();
-          },
-        ),
-        body: FutureBuilder<Rows>(
-          future: _f,
-          builder: (c, s) {
-            if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-            if (s.hasError) return Center(child: Text(errText(s.error!)));
-            final list = s.data!;
-            if (list.isEmpty) return const Center(child: Text('لا توجد حجوزات بعد'));
-            return RefreshIndicator(
-              onRefresh: () async => _reload(),
-              child: ListView.builder(
-                padding: const EdgeInsets.all(12),
-                itemCount: list.length,
-                itemBuilder: (c, i) {
-                  final a = list[i];
-                  final st = a['status'] as String;
-                  final canCancel = st == 'pending' || st == 'approved';
-                  return Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text('${a['hospitals']?['name_ar'] ?? ''}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                        Text('${a['clinics']?['name_ar'] ?? ''} — د. ${a['doctors']?['full_name'] ?? ''}'),
-                        Text('التاريخ: ${a['appointment_date']}   |   رقمك: ${a['queue_number']}'),
-                        Text('المريض: ${a['patient_name']}${a['case_type'] == 'chronic' ? '  (حالة مزمنة)' : ''}'),
-                        const SizedBox(height: 6),
-                        Chip(label: Text(statusAr[st] ?? st)),
-                        if (a['payment_status'] == 'pending')
-                          Text('رسوم الحجز ${a['fee_amount']} ريال بانتظار الدفع', style: const TextStyle(color: Colors.orange)),
-                        if (st == 'rejected' && a['reject_reason'] != null) Text('السبب: ${a['reject_reason']}'),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('حجوزاتي'),
+        actions: [
+          IconButton(
+            onPressed: reload,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        backgroundColor: shifaGreen,
+        foregroundColor: Colors.white,
+        onPressed: widget.onBook,
+        icon: const Icon(Icons.add),
+        label: const Text('حجز جديد'),
+      ),
+      body: FutureBuilder<Rows>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(child: Text(errText(snapshot.error!)));
+          }
+
+          final list = snapshot.data ?? [];
+
+          if (list.isEmpty) {
+            return const Center(child: Text('لا توجد حجوزات بعد'));
+          }
+
+          return RefreshIndicator(
+            onRefresh: reload,
+            child: ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: list.length,
+              itemBuilder: (context, i) {
+                final a = list[i];
+
+                final id = a['id'].toString();
+                final st = '${a['status']}';
+                final payment = '${a['payment_status']}';
+                final fee = num.tryParse('${a['fee_amount']}') ?? 0;
+
+                final canCancel =
+                    st == 'pending' || st == 'approved';
+
+                final canPay = fee > 0 &&
+                    payment == 'pending' &&
+                    (st == 'pending' || st == 'approved');
+
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${a['hospitals']?['name_ar'] ?? ''}',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: shifaGreen,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+
+                        Text(
+                          '${a['clinics']?['name_ar'] ?? ''} — '
+                          'د. ${a['doctors']?['full_name'] ?? ''}',
+                        ),
+
+                        Text('التاريخ: ${a['appointment_date']}'),
+                        Text('رقم الدور: ${a['queue_number'] ?? '-'}'),
+                        Text('المريض: ${a['patient_name'] ?? '-'}'),
+
+                        const SizedBox(height: 8),
+
+                        Chip(
+                          label: Text(statusAr[st] ?? st),
+                        ),
+
+                        const Divider(),
+
+                        // صور البطاقة المرفوعة
+                        IdCardImages(
+                          frontPath: a['id_card_front_path']?.toString(),
+                          backPath: a['id_card_back_path']?.toString(),
+                        ),
+
+                        const Divider(),
+
+                        if (fee <= 0)
+                          const Text(
+                            'الحجز مجاني',
+                            style: TextStyle(
+                              color: Colors.green,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+
+                        if (canPay) ...[
+                          Text(
+                            'رسوم الحجز: $fee ريال',
+                            style: const TextStyle(
+                              color: shifaGold,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 17,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: shifaGreen,
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: _payingId == id
+                                  ? null
+                                  : () => _virtualPay(id),
+                              icon: const Icon(Icons.wallet),
+                              label: Text(
+                                _payingId == id
+                                    ? 'جارٍ تأكيد الدفع...'
+                                    : 'الدفع الافتراضي',
+                              ),
+                            ),
+                          ),
+
+                          const SizedBox(height: 5),
+                          const Text(
+                            'عملية تجريبية فقط، لا يتم خصم أموال حقيقية.',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.grey,
+                            ),
+                          ),
+                        ],
+
+                        if (payment == 'paid') ...[
+                          const Row(
+                            children: [
+                              Icon(
+                                Icons.check_circle,
+                                color: Colors.green,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'تم الدفع الافتراضي',
+                                style: TextStyle(
+                                  color: Colors.green,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            'رقم العملية: ${a['payment_reference'] ?? ''}',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ],
+
+                        if (payment == 'pending' &&
+                            fee > 0 &&
+                            !canPay)
+                          const Text(
+                            'الدفع غير متاح لهذه الحالة حالياً',
+                            style: TextStyle(color: Colors.orange),
+                          ),
+
+                        if (st == 'rejected' &&
+                            a['reject_reason'] != null)
+                          Text('سبب الرفض: ${a['reject_reason']}'),
+
                         if (canCancel)
                           TextButton.icon(
+                            onPressed: () => _cancel(id),
                             icon: const Icon(Icons.cancel_outlined),
                             label: const Text('إلغاء الحجز'),
-                            onPressed: () => _cancel(a['id'] as String),
                           ),
-                      ]),
+                      ],
                     ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      );
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
 }
 
-// ---------------- حجز جديد ----------------
+// =====================================================
+// 9. صفحة المستشفيات
+// =====================================================
+
+class HospitalsTab extends StatefulWidget {
+  const HospitalsTab({super.key});
+
+  @override
+  State<HospitalsTab> createState() => _HospitalsTabState();
+}
+
+class _HospitalsTabState extends State<HospitalsTab> {
+  late Future<Rows> _future = _load();
+
+  Future<Rows> _load() async {
+    final result = await db
+        .from('hospitals')
+        .select('id,name_ar,type,address,phone')
+        .eq('is_active', true)
+        .order('name_ar');
+
+    return Rows.from(result);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('المستشفيات')),
+      body: FutureBuilder<Rows>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+
+          if (snapshot.hasError) {
+            return Center(child: Text(errText(snapshot.error!)));
+          }
+
+          final hospitals = snapshot.data ?? [];
+
+          if (hospitals.isEmpty) {
+            return const Center(
+              child: Text('لا توجد مستشفيات حالياً'),
+            );
+          }
+
+          return ListView.builder(
+            padding: const EdgeInsets.all(12),
+            itemCount: hospitals.length,
+            itemBuilder: (_, i) {
+              final hospital = hospitals[i];
+
+              return Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFE5F0E9),
+                    child: Icon(
+                      Icons.local_hospital,
+                      color: shifaGreen,
+                    ),
+                  ),
+                  title: Text('${hospital['name_ar']}'),
+                  subtitle: Text(
+                    '${hospital['type'] == 'private' ? 'خاص' : 'حكومي'}\n'
+                    '${hospital['address'] ?? ''}',
+                  ),
+                  isThreeLine: true,
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 10. صفحة حسابي
+// =====================================================
+
+class AccountTab extends StatelessWidget {
+  const AccountTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final user = db.auth.currentUser;
+    final name =
+        user?.userMetadata?['full_name'] ?? 'مستخدم شفاء';
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('حسابي')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const CircleAvatar(
+            radius: 43,
+            backgroundColor: Color(0xFFE5F0E9),
+            child: Icon(
+              Icons.person,
+              color: shifaGreen,
+              size: 48,
+            ),
+          ),
+          const SizedBox(height: 12),
+
+          Center(
+            child: Text(
+              '$name',
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+          ),
+
+          Center(
+            child: Text(
+              user?.email ?? '',
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
+
+          const SizedBox(height: 25),
+
+          const ListTile(
+            leading: Icon(Icons.person_outline, color: shifaGreen),
+            title: Text('الملف الشخصي'),
+          ),
+
+          const ListTile(
+            leading: Icon(Icons.receipt_long, color: shifaGreen),
+            title: Text('عمليات الدفع الافتراضي'),
+            subtitle: Text(
+              'يمكنك مراجعة أرقام العمليات من تفاصيل حجوزاتك',
+            ),
+          ),
+
+          ListTile(
+            leading: const Icon(Icons.logout, color: Colors.red),
+            title: const Text('تسجيل الخروج'),
+            onTap: () async {
+              await db.auth.signOut();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// =====================================================
+// 11. صفحة حجز موعد
+// =====================================================
+
 class BookPage extends StatefulWidget {
   const BookPage({super.key});
+
   @override
   State<BookPage> createState() => _BookPageState();
 }
 
 class _BookPageState extends State<BookPage> {
   final _form = GlobalKey<FormState>();
+
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _residence = TextEditingController();
   final _reason = TextEditingController();
   final _diagnosis = TextEditingController();
-  Rows _hospitals = [], _clinics = [], _doctors = [];
-  String? _hospital, _clinic, _doctor;
+
+  Rows _hospitals = [];
+  Rows _clinics = [];
+  Rows _doctors = [];
+
+  String? _hospital;
+  String? _clinic;
+  String? _doctor;
+
   DateTime? _date;
+
   String _case = 'normal';
-  XFile? _front, _back;
+
+  XFile? _front;
+  XFile? _back;
+
   bool _busy = false;
 
   @override
@@ -247,8 +1410,15 @@ class _BookPageState extends State<BookPage> {
 
   Future<void> _loadHospitals() async {
     try {
-      final r = await db.from('hospitals').select('id,name_ar,type,booking_fee').eq('is_active', true).order('name_ar');
-      if (mounted) setState(() => _hospitals = Rows.from(r));
+      final result = await db
+          .from('hospitals')
+          .select('id,name_ar,type,booking_fee')
+          .eq('is_active', true)
+          .order('name_ar');
+
+      if (mounted) {
+        setState(() => _hospitals = Rows.from(result));
+      }
     } catch (e) {
       if (mounted) toast(context, errText(e));
     }
@@ -262,9 +1432,22 @@ class _BookPageState extends State<BookPage> {
       _clinics = [];
       _doctors = [];
     });
+
     if (id == null) return;
-    final r = await db.from('clinics').select('id,name_ar').eq('hospital_id', id).eq('is_active', true);
-    if (mounted) setState(() => _clinics = Rows.from(r));
+
+    try {
+      final result = await db
+          .from('clinics')
+          .select('id,name_ar')
+          .eq('hospital_id', id)
+          .eq('is_active', true);
+
+      if (mounted) {
+        setState(() => _clinics = Rows.from(result));
+      }
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
   }
 
   Future<void> _pickClinic(String? id) async {
@@ -273,52 +1456,151 @@ class _BookPageState extends State<BookPage> {
       _doctor = null;
       _doctors = [];
     });
+
     if (id == null) return;
-    final r = await db.from('doctors').select('id,full_name,specialty').eq('clinic_id', id).eq('is_active', true);
-    if (mounted) setState(() => _doctors = Rows.from(r));
+
+    try {
+      final result = await db
+          .from('doctors')
+          .select('id,full_name,specialty')
+          .eq('clinic_id', id)
+          .eq('is_active', true);
+
+      if (mounted) {
+        setState(() => _doctors = Rows.from(result));
+      }
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
   }
 
   Future<void> _pickImage(bool front) async {
-    final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 70, maxWidth: 1600);
-    if (f == null) return;
-    setState(() => front ? _front = f : _back = f);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 70,
+        maxWidth: 1600,
+      );
+
+      if (file == null || !mounted) return;
+
+      setState(() {
+        if (front) {
+          _front = file;
+        } else {
+          _back = file;
+        }
+      });
+    } catch (e) {
+      if (mounted) toast(context, errText(e));
+    }
+  }
+
+  // رفع صورة واحدة وإرجاع مسارها في Storage
+  Future<String> _uploadIdImage(
+    XFile file,
+    String side,
+    String uid,
+    int timestamp,
+  ) async {
+    final extension = imageExtension(file);
+    final path = '$uid/${timestamp}_$side.$extension';
+
+    await db.storage.from('id-cards').uploadBinary(
+      path,
+      await file.readAsBytes(),
+      fileOptions: FileOptions(
+        contentType: imageMime(extension),
+        upsert: false,
+      ),
+    );
+
+    return path;
   }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
-    if (_doctor == null || _date == null) {
+
+    if (_hospital == null ||
+        _clinic == null ||
+        _doctor == null ||
+        _date == null) {
       toast(context, 'اختر المستشفى والعيادة والطبيب والتاريخ');
       return;
     }
+
     if (_front == null || _back == null) {
-      toast(context, 'ارفع صورتي البطاقة (الأمامية والخلفية)');
+      toast(context, 'ارفع صورتي البطاقة الأمامية والخلفية');
       return;
     }
+
+    final user = db.auth.currentUser;
+
+    if (user == null) {
+      toast(context, 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى');
+      return;
+    }
+
     setState(() => _busy = true);
+
+    String? frontPath;
+    String? backPath;
+
     try {
-      final uid = db.auth.currentUser!.id;
-      final ts = DateTime.now().millisecondsSinceEpoch;
-      final fp = '$uid/${ts}_front.jpg';
-      final bp = '$uid/${ts}_back.jpg';
-      const opt = FileOptions(contentType: 'image/jpeg');
-      await db.storage.from('id-cards').uploadBinary(fp, await _front!.readAsBytes(), fileOptions: opt);
-      await db.storage.from('id-cards').uploadBinary(bp, await _back!.readAsBytes(), fileOptions: opt);
-      await db.rpc('book_appointment', params: {
-        'p_doctor': _doctor,
-        'p_date': _date!.toIso8601String().substring(0, 10),
-        'p_patient_name': _name.text.trim(),
-        'p_phone': _phone.text.trim(),
-        'p_residence': _residence.text.trim(),
-        'p_case': _case,
-        'p_reason': _reason.text.trim(),
-        'p_diagnosis': _diagnosis.text.trim(),
-        'p_id_front': fp,
-        'p_id_back': bp,
-      });
+      final uid = user.id;
+      final timestamp = DateTime.now().microsecondsSinceEpoch;
+
+      // رفع الصورتين أولاً
+      frontPath = await _uploadIdImage(
+        _front!,
+        'front',
+        uid,
+        timestamp,
+      );
+
+      backPath = await _uploadIdImage(
+        _back!,
+        'back',
+        uid,
+        timestamp,
+      );
+
+      // إرسال طلب الحجز مع مسارات الصورتين
+      await db.rpc(
+        'book_appointment',
+        params: {
+          'p_doctor': _doctor,
+          'p_date': _date!.toIso8601String().substring(0, 10),
+          'p_patient_name': _name.text.trim(),
+          'p_phone': _phone.text.trim(),
+          'p_residence': _residence.text.trim(),
+          'p_case': _case,
+          'p_reason': _reason.text.trim(),
+          'p_diagnosis': _diagnosis.text.trim(),
+          'p_id_front': frontPath,
+          'p_id_back': backPath,
+        },
+      );
+
       if (!mounted) return;
+
       toast(context, 'تم إرسال طلب الحجز بنجاح');
       Navigator.pop(context, true);
     } catch (e) {
+      // حذف الصور التي رُفعت إذا فشل إنشاء الحجز
+      try {
+        final paths = <String>[
+          if (frontPath != null) frontPath,
+          if (backPath != null) backPath,
+        ];
+
+        if (paths.isNotEmpty) {
+          await db.storage.from('id-cards').remove(paths);
+        }
+      } catch (_) {
+        // لا نستبدل الخطأ الأصلي بخطأ الحذف
+      }
+
       if (mounted) toast(context, errText(e));
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -327,105 +1609,292 @@ class _BookPageState extends State<BookPage> {
 
   Widget _gap() => const SizedBox(height: 12);
 
-  InputDecoration _dec(String l) => InputDecoration(labelText: l, border: const OutlineInputBorder());
+  InputDecoration _dec(String label) {
+    return InputDecoration(
+      labelText: label,
+      border: const OutlineInputBorder(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _residence.dispose();
+    _reason.dispose();
+    _diagnosis.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final h = _hospital == null ? null : _hospitals.firstWhere((x) => x['id'] == _hospital);
-    final isPrivate = h != null && h['type'] == 'private';
+    Map<String, dynamic>? hospitalData;
+
+    for (final item in _hospitals) {
+      if (item['id'] == _hospital) {
+        hospitalData = item;
+        break;
+      }
+    }
+
+    final isPrivate =
+        hospitalData != null && hospitalData['type'] == 'private';
+
+    final fee = hospitalData == null
+        ? 0
+        : num.tryParse('${hospitalData['booking_fee']}') ?? 0;
+
     return Scaffold(
       appBar: AppBar(title: const Text('حجز موعد')),
       body: Form(
         key: _form,
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          DropdownButtonFormField<String>(
-            value: _hospital,
-            decoration: _dec('المستشفى'),
-            items: _hospitals
-                .map((x) => DropdownMenuItem<String>(
-                    value: x['id'] as String,
-                    child: Text('${x['name_ar']} (${x['type'] == 'private' ? 'خاص' : 'حكومي'})')))
-                .toList(),
-            onChanged: _pickHospital,
-          ),
-          if (h != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                isPrivate ? 'رسوم الحجز: ${h['booking_fee']} ريال تُدفع عبر المحفظة الإلكترونية' : 'الحجز مجاني في المستشفى الحكومي',
-                style: TextStyle(color: isPrivate ? Colors.orange.shade800 : Colors.green.shade700),
-              ),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            DropdownButtonFormField<String>(
+              value: _hospital,
+              decoration: _dec('المستشفى'),
+              items: _hospitals.map((item) {
+                return DropdownMenuItem<String>(
+                  value: item['id'] as String,
+                  child: Text(
+                    '${item['name_ar']} '
+                    '(${item['type'] == 'private' ? 'خاص' : 'حكومي'})',
+                  ),
+                );
+              }).toList(),
+              onChanged: _busy ? null : _pickHospital,
             ),
-          _gap(),
-          DropdownButtonFormField<String>(
-            value: _clinic,
-            decoration: _dec('العيادة'),
-            items: _clinics.map((x) => DropdownMenuItem<String>(value: x['id'] as String, child: Text('${x['name_ar']}'))).toList(),
-            onChanged: _pickClinic,
-          ),
-          _gap(),
-          DropdownButtonFormField<String>(
-            value: _doctor,
-            decoration: _dec('الطبيب'),
-            items: _doctors
-                .map((x) => DropdownMenuItem<String>(value: x['id'] as String, child: Text('د. ${x['full_name']}')))
-                .toList(),
-            onChanged: (v) => setState(() => _doctor = v),
-          ),
-          _gap(),
-          OutlinedButton.icon(
-            icon: const Icon(Icons.calendar_month),
-            label: Text(_date == null ? 'اختر تاريخ الزيارة' : _date!.toIso8601String().substring(0, 10)),
-            onPressed: () async {
-              final now = DateTime.now();
-              final d = await showDatePicker(
-                  context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 60)));
-              if (d != null) setState(() => _date = d);
-            },
-          ),
-          _gap(),
-          TextFormField(controller: _name, decoration: _dec('اسم المريض'), validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null),
-          _gap(),
-          TextFormField(controller: _phone, keyboardType: TextInputType.phone, decoration: _dec('رقم الجوال'), validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null),
-          _gap(),
-          TextFormField(controller: _residence, decoration: _dec('اسم السكن أو موقع المريض'), validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null),
-          _gap(),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'normal', label: Text('حالة عادية')),
-              ButtonSegment(value: 'chronic', label: Text('مرض مزمن (أولوية)')),
+
+            if (hospitalData != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isPrivate
+                        ? const Color(0xFFFFF5E5)
+                        : const Color(0xFFE5F0E9),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    isPrivate
+                        ? 'رسوم الحجز: $fee ريال. '
+                            'سيكون الدفع افتراضياً بعد إرسال الحجز، '
+                            'ولا يتم خصم أموال حقيقية.'
+                        : 'الحجز مجاني في المستشفى الحكومي.',
+                    style: TextStyle(
+                      color: isPrivate ? shifaGold : shifaGreen,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+
+            _gap(),
+
+            DropdownButtonFormField<String>(
+              value: _clinic,
+              decoration: _dec('العيادة'),
+              items: _clinics.map((item) {
+                return DropdownMenuItem<String>(
+                  value: item['id'] as String,
+                  child: Text('${item['name_ar']}'),
+                );
+              }).toList(),
+              onChanged: _busy ? null : _pickClinic,
+            ),
+
+            _gap(),
+
+            DropdownButtonFormField<String>(
+              value: _doctor,
+              decoration: _dec('الطبيب'),
+              items: _doctors.map((item) {
+                return DropdownMenuItem<String>(
+                  value: item['id'] as String,
+                  child: Text('د. ${item['full_name']}'),
+                );
+              }).toList(),
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _doctor = value),
+            ),
+
+            _gap(),
+
+            OutlinedButton.icon(
+              icon: const Icon(Icons.calendar_month),
+              label: Text(
+                _date == null
+                    ? 'اختر تاريخ الزيارة'
+                    : _date!.toIso8601String().substring(0, 10),
+              ),
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      final now = DateTime.now();
+
+                      final selected = await showDatePicker(
+                        context: context,
+                        initialDate: now,
+                        firstDate: now,
+                        lastDate: now.add(const Duration(days: 60)),
+                      );
+
+                      if (selected != null && mounted) {
+                        setState(() => _date = selected);
+                      }
+                    },
+            ),
+
+            _gap(),
+
+            TextFormField(
+              controller: _name,
+              decoration: _dec('اسم المريض'),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? 'مطلوب' : null,
+            ),
+
+            _gap(),
+
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              decoration: _dec('رقم الجوال'),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? 'مطلوب' : null,
+            ),
+
+            _gap(),
+
+            TextFormField(
+              controller: _residence,
+              decoration: _dec('اسم السكن أو موقع المريض'),
+              validator: (value) =>
+                  (value ?? '').trim().isEmpty ? 'مطلوب' : null,
+            ),
+
+            _gap(),
+
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(
+                  value: 'normal',
+                  label: Text('حالة عادية'),
+                ),
+                ButtonSegment(
+                  value: 'chronic',
+                  label: Text('مرض مزمن (أولوية)'),
+                ),
+              ],
+              selected: {_case},
+              onSelectionChanged: (selection) {
+                setState(() => _case = selection.first);
+              },
+            ),
+
+            _gap(),
+
+            TextFormField(
+              controller: _reason,
+              maxLines: 2,
+              decoration: _dec('سبب الزيارة'),
+            ),
+
+            _gap(),
+
+            TextFormField(
+              controller: _diagnosis,
+              maxLines: 2,
+              decoration: _dec('التشخيص المبدئي'),
+            ),
+
+            _gap(),
+
+            const Text(
+              'إرفاق صور البطاقة الشخصية',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+
+            const SizedBox(height: 8),
+
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: Icon(
+                      _front == null
+                          ? Icons.badge_outlined
+                          : Icons.check_circle,
+                      color: _front == null ? null : Colors.green,
+                    ),
+                    label: const Text('البطاقة (أمام)'),
+                    onPressed:
+                        _busy ? null : () => _pickImage(true),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: Icon(
+                      _back == null
+                          ? Icons.badge_outlined
+                          : Icons.check_circle,
+                      color: _back == null ? null : Colors.green,
+                    ),
+                    label: const Text('البطاقة (خلف)'),
+                    onPressed:
+                        _busy ? null : () => _pickImage(false),
+                  ),
+                ),
+              ],
+            ),
+
+            if (_front != null || _back != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  if (_front != null)
+                    Expanded(
+                      child: Image.network(
+                        _front!.path,
+                        height: 90,
+                        errorBuilder: (_, __, ___) {
+                          return const Text('تم اختيار الصورة الأمامية');
+                        },
+                      ),
+                    ),
+                  if (_back != null)
+                    Expanded(
+                      child: Image.network(
+                        _back!.path,
+                        height: 90,
+                        errorBuilder: (_, __, ___) {
+                          return const Text('تم اختيار الصورة الخلفية');
+                        },
+                      ),
+                    ),
+                ],
+              ),
             ],
-            selected: {_case},
-            onSelectionChanged: (s) => setState(() => _case = s.first),
-          ),
-          _gap(),
-          TextFormField(controller: _reason, maxLines: 2, decoration: _dec('سبب الزيارة')),
-          _gap(),
-          TextFormField(controller: _diagnosis, maxLines: 2, decoration: _dec('التشخيص المبدئي')),
-          _gap(),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: Icon(_front == null ? Icons.badge_outlined : Icons.check_circle, color: _front == null ? null : Colors.green),
-                label: const Text('البطاقة (أمام)'),
-                onPressed: () => _pickImage(true),
+
+            const SizedBox(height: 20),
+
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                onPressed: _busy ? null : _submit,
+                child: Text(
+                  _busy
+                      ? 'جارٍ إرسال الحجز...'
+                      : 'إرسال طلب الحجز',
+                ),
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: Icon(_back == null ? Icons.badge_outlined : Icons.check_circle, color: _back == null ? null : Colors.green),
-                label: const Text('البطاقة (خلف)'),
-                onPressed: () => _pickImage(false),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 20),
-          SizedBox(
-            height: 50,
-            child: FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'جارٍ الإرسال...' : 'إرسال طلب الحجز')),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
