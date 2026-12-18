@@ -71,6 +71,7 @@ String imageMime(String extension) {
   }
 }
 
+
 class ShifaApp extends StatelessWidget {
   const ShifaApp({super.key});
 
@@ -101,40 +102,40 @@ class ShifaApp extends StatelessWidget {
           ),
         ),
         inputDecorationTheme: InputDecorationTheme(
-  filled: true,
-  fillColor: Colors.white,
-  contentPadding: const EdgeInsets.symmetric(
-    horizontal: 16,
-    vertical: 17,
-  ),
-  border: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
-    borderSide: BorderSide(color: Colors.grey.shade300),
-  ),
-  enabledBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
-    borderSide: BorderSide(color: Colors.grey.shade300),
-  ),
-  focusedBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
-    borderSide: const BorderSide(color: shifaGreen, width: 1.6),
-  ),
-  errorBorder: OutlineInputBorder(
-    borderRadius: BorderRadius.circular(16),
-    borderSide: const BorderSide(color: Colors.red),
-  ),
-),
-),
-builder: (context, child) => Directionality(
-  textDirection: TextDirection.rtl,
-  child: child ?? const SizedBox.shrink(),
-),
-home: const SplashPage(),
-);
-},
-),
-);
-}
+          filled: true,
+          fillColor: Colors.white,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 17,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide(color: Colors.grey.shade300),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(
+              color: shifaGreen,
+              width: 1.6,
+            ),
+          ),
+          errorBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: Colors.red),
+          ),
+        ),
+      ),
+      builder: (context, child) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: child ?? const SizedBox.shrink(),
+      ),
+      home: const SplashPage(),
+    );
+  }
 }
 
 class SplashPage extends StatefulWidget {
