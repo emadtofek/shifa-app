@@ -129,18 +129,112 @@ class ShifaApp extends StatelessWidget {
         textDirection: TextDirection.rtl,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: StreamBuilder<AuthState>(
-        stream: db.auth.onAuthStateChange,
-        builder: (context, snapshot) {
-          return db.auth.currentSession == null
-              ? const AuthPage()
-              : const HomePage();
+      home: const SplashPage(),
         },
       ),
     );
   }
 }
 
+class SplashPage extends StatefulWidget {
+  const SplashPage({super.key});
+
+  @override
+  State<SplashPage> createState() => _SplashPageState();
+}
+
+class _SplashPageState extends State<SplashPage> {
+  @override
+  void initState() {
+    super.initState();
+    _startApp();
+  }
+
+  Future<void> _startApp() async {
+    await Future.delayed(const Duration(seconds: 3));
+
+    if (!mounted) return;
+
+    final nextPage = db.auth.currentSession == null
+        ? const AuthPage()
+        : const HomePage();
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => nextPage),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: shifaGreen,
+      body: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(25),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset(
+                  'assets/images/shifa_logo.png',
+                  width: 230,
+                  height: 230,
+                  fit: BoxFit.contain,
+                ),
+                const SizedBox(height: 25),
+                const Text(
+                  'SHIFA – شفاء',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: shifaGold,
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 15),
+                const Text(
+                  'النظام الوطني الذكي لحجز وتوزيع المواعيد الطبية',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'وزارة الصحة العامة والسكان – الجمهورية اليمنية',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                  ),
+                ),
+                const SizedBox(height: 55),
+                const Text(
+                  'جاري التحميل...',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 15),
+                const SizedBox(
+                  width: 260,
+                  child: LinearProgressIndicator(
+                    backgroundColor: Colors.white30,
+                    valueColor: AlwaysStoppedAnimation<Color>(shifaGold),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 // =====================================================
 // 2) تسجيل الدخول وإنشاء الحساب
 // =====================================================
